@@ -131,6 +131,9 @@ def update(evaluated: list[dict], now=None) -> dict:
             "url": p.get("url") or row.get("url", ""),
             "posted_at": p.get("posted_at") or row.get("posted_at"),
             "text_snippet": p.get("text_snippet") or row.get("text_snippet", ""),
+            # Display-only. Keep the last known media if this observation has none.
+            "media": p.get("media") or row.get("media") or [],
+            "sensitive": bool(p.get("sensitive") if p.get("media") else row.get("sensitive")),
             "discovery_source": source if source != "watchlist" else row.get("discovery_source", source),
             "last_impressions": imp,
             "last_likes": int(p.get("likes") or 0),

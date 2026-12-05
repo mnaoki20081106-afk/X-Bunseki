@@ -327,8 +327,12 @@ await mapLimit(missingDue,DETAIL_CONCURRENCY,async p=>{
 
 const all=[...seen.values()];
 const withViews=all.filter(p=>(p.impressions||0)>0).length;
+// Display-only: counts posts that carried attached photos/videos, so a drop to 0
+// on a normal run shows up in the log if X moves the media fields.
+const withMedia=all.filter(p=>(p.media||[]).length>0).length;
 console.error('[collector] posts='+all.length+
   ' with_views='+withViews+
+  ' with_media='+withMedia+
   ' raw_search_views='+searchTweetsWithViews+'/'+searchTweets+
   ' search_responses='+searchResponses+
   ' detail='+detailOk+'/'+missingDue.length+

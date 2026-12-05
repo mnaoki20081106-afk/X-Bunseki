@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { createRequestGuard, normalizeTweet, parseTimeline, responseError } from '../x_response.mjs';
+import { createRequestGuard, extractMedia, normalizeTweet, parseTimeline, responseError } from '../x_response.mjs';
 import { discoverQueryIds, extractQueryIds, queryIdOverrides } from '../x_query_ids.mjs';
 import { tweet, timeline } from './collector-fixtures.mjs';
 
@@ -23,6 +23,82 @@ test('normalizes wrapped tweets, core user and exact metrics', () => {
   }
   const undated = tweet(); delete undated.legacy.created_at;
   assert.equal(normalizeTweet(undated), null, 'never invent posting time');
+});
+
+const photo = (n, extra = {}) => ({
+  type: 'photo', media_url_https: `https://pbs.twimg.com/media/IMG${n}.jpg`,
+  original_info: { width: 1200, height: 800 }, ...extra,
+});
+function withMedia(media, legacy = {}) {
+  const t = tweet(); t.legacy.extended_entities = { media }; Object.assign(t.legacy, legacy); return t;
+}
+
+test('attached photos are collected with size and alt text, capped at four', () => {
+  const t = normalizeTweet(withMedia([
+    photo(1, { ext_alt_text: ' 現場の写真 ' }), photo(2), photo(3), photo(4), photo(5),
+  ]));
+  assert.equal(t.media.length, 4);
+  assert.deepEqual(t.media[0], {
+    type: 'photo', url: 'https://pbs.twimg.com/media/IMG1.jpg', w: 1200, h: 800, alt: '現場の写真',
+  });
+  assert.equal(t.sensitive, false);
+});
+
+test('video and GIF keep only the still thumbnail plus duration', () => {
+  const t = normalizeTweet(withMedia([
+    { type: 'video', media_url_https: 'https://pbs.twimg.com/ext_tw_video_thumb/1/pu/img/a.jpg',
+      original_info: { width: 1280, height: 720 },
+      video_info: { duration_millis: 12345, variants: [{ url: 'https://video.twimg.com/x.mp4' }] } },
+    { type: 'animated_gif', media_url_https: 'https://pbs.twimg.com/tweet_video_thumb/g.jpg',
+      video_info: { duration_millis: 0 } },
+  ]));
+  assert.deepEqual(t.media.map(m => m.type), ['video', 'animated_gif']);
+  assert.equal(t.media[0].duration_ms, 12345);
+  assert.equal(t.media[1].duration_ms, undefined, 'zero/unknown duration is omitted, not invented');
+  assert.ok(!JSON.stringify(t.media).includes('video.twimg.com'), 'stream URLs are never stored');
+});
+
+test('only X\'s own https image CDN is accepted and query strings are dropped', () => {
+  const m = extractMedia({ extended_entities: { media: [
+    photo(1, { media_url_https: 'https://evil.example/media/a.jpg' }),
+    photo(2, { media_url_https: 'http://pbs.twimg.com/media/b.jpg' }),
+    photo(3, { media_url_https: 'https://pbs.twimg.com.evil.example/media/c.jpg' }),
+    photo(4, { media_url_https: 'https://user:pw@pbs.twimg.com/media/d.jpg' }),
+    photo(5, { media_url_https: 'https://pbs.twimg.com:8443/media/e.jpg' }),
+    photo(6, { media_url_https: 'javascript:alert(1)' }),
+    photo(7, { media_url_https: 'https://pbs.twimg.com/media/ok.jpg?name=orig#x' }),
+    { type: 'poll', media_url_https: 'https://pbs.twimg.com/media/f.jpg' },
+  ] } });
+  assert.deepEqual(m.map(x => x.url), ['https://pbs.twimg.com/media/ok.jpg']);
+});
+
+test('sensitive flag comes from the post or from a per-media warning', () => {
+  assert.equal(normalizeTweet(withMedia([photo(1)], { possibly_sensitive: true })).sensitive, true);
+  const warned = photo(1, { sensitive_media_warning: { adult_content: false, graphic_violence: true, other: false } });
+  assert.equal(normalizeTweet(withMedia([warned])).sensitive, true);
+  const clear = photo(1, { sensitive_media_warning: { adult_content: false, graphic_violence: false, other: false } });
+  assert.equal(normalizeTweet(withMedia([clear])).sensitive, false);
+  assert.equal(normalizeTweet(withMedia([], { possibly_sensitive: true })).sensitive, false,
+    'nothing to blur when the post has no media');
+});
+
+test('falls back to entities.media and tolerates a missing or odd media shape', () => {
+  const t = tweet(); t.legacy.entities = { media: [photo(9)] };
+  assert.equal(normalizeTweet(t).media[0].url, 'https://pbs.twimg.com/media/IMG9.jpg');
+  for (const odd of [undefined, null, 'x', {}, { media: 'x' }, { media: [null, 1, {}] }]) {
+    const u = tweet(); u.legacy.extended_entities = odd;
+    const n = normalizeTweet(u);
+    assert.ok(n, 'media shape must never invalidate an otherwise valid observation');
+    assert.deepEqual(n.media, []);
+  }
+  assert.deepEqual(normalizeTweet(tweet()).media, []);
+});
+
+test('media of a quoted post is not attributed to the quoting post', () => {
+  const t = tweet();
+  t.quoted_status_result = { result: withMedia([photo(1)]) };
+  t.legacy.quoted_status_permalink = { url: 'https://t.co/x' };
+  assert.deepEqual(normalizeTweet(t).media, []);
 });
 
 test('supports single-entry and module timeline variants without collecting quotes', () => {
@@ -127,6 +203,16 @@ test('full collector keeps successful search + fresh watchlist metrics', () => {
   assert.deepEqual(result.posts.map(p => p.post_id), ['123', '456']);
   assert.equal(result.posts[0].discovery_query_hits, 3);
   assert.equal(result.posts[1].impressions, 50000, 'fresh value replaces watchlist history');
+});
+test('media reaches the collector output from both search and watchlist detail', () => {
+  const result = collect('media');
+  assert.equal(result.health.status, 'success');
+  const byId = Object.fromEntries(result.posts.map(p => [p.post_id, p]));
+  assert.deepEqual(byId['123'].media.map(m => [m.type, m.url]), [['photo', 'https://pbs.twimg.com/media/SEARCH.jpg']]);
+  assert.equal(byId['456'].media[0].type, 'video', 'TweetDetail path carries media too');
+  assert.equal(byId['456'].media[0].duration_ms, 8000);
+  assert.match(result.stderr, /with_media=2\b/);
+  assert.match(collect('success').stderr, /with_media=0\b/, 'text-only posts count as zero, not as a failure');
 });
 test('SearchTimeline is sent as POST while TweetDetail stays GET', () => {
   const result = collect('search_get_404');

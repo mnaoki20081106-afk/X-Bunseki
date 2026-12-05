@@ -44,6 +44,17 @@ button{font-family:var(--mono);font-size:12px;font-weight:600;padding:9px 14px;b
 .sc{font-family:var(--mono);font-weight:700;color:var(--accent);font-size:16px}
 .meta{font-family:var(--mono);font-size:11px;color:var(--muted)}
 .tx{font-size:13px;color:var(--muted);margin:4px 0 8px;word-break:break-word}
+.pmg{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:0 0 10px;max-width:420px}
+.pmg.n1{grid-template-columns:1fr}
+.pmi{position:relative;display:block;overflow:hidden;aspect-ratio:16/10;border:1px solid var(--border);border-radius:var(--radius);background:#0b0d0f;cursor:pointer}
+.pmg.n1 .pmi{aspect-ratio:auto;max-height:340px}
+.pmg.n3 .pmi:first-child{grid-row:span 2;aspect-ratio:auto}
+.pmi img{display:block;width:100%;height:100%;object-fit:cover}
+.pmg.n1 .pmi img{height:auto;max-height:340px;object-fit:contain}
+.pmi.pm-sens img{filter:blur(24px) saturate(.5);transform:scale(1.15)}
+.pmb{position:absolute;left:6px;bottom:6px;padding:1px 6px;border-radius:3px;background:rgba(0,0,0,.72);color:#fff;font-family:var(--mono);font-size:10.5px}
+.pms{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:8px;background:rgba(0,0,0,.45);color:#fff;font-family:var(--mono);font-size:11px;line-height:1.5}
+.pmi:not(.pm-sens) .pms{display:none}
 .lk{font-family:var(--mono);font-size:11px;color:var(--accent);text-decoration:none}
 .hint{font-size:11px;color:var(--faint);margin-top:6px;line-height:1.4}
 footer{margin-top:32px;font-family:var(--mono);font-size:10.5px;color:var(--faint);text-align:center}
@@ -134,7 +145,29 @@ const PAT_KEY = 'xbunseki_gh_pat';
 let S={words:[],add:[],del:new Set(),ok:false,sha:null,rawText:''};
 let H={early:[],trending:[],feed:'early'};
 function live(m){$('dot').className='dot '+(m||'')}
-function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&','<':'<','>':'>','"':'"',"'":'&#39;'}[c]))}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+// 添付メディア。URLは X の画像CDN(https://pbs.twimg.com)だけを通し、表示側でも再検証する。
+function fmtDur(ms){const s=Math.round(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+function mediaSrc(m,single){
+  const u=String((m&&m.url)||'');
+  const g=/^https:\/\/pbs\.twimg\.com\/media\/([\w-]+)\.(jpg|jpeg|png|webp)$/.exec(u);
+  if(g)return 'https://pbs.twimg.com/media/'+g[1]+'?format='+g[2]+'&name='+(single?'medium':'small');
+  return /^https:\/\/pbs\.twimg\.com\/[\w\/.-]+$/.test(u)?u:'';
+}
+function mediaHtml(p){
+  const list=Array.isArray(p.media)?p.media:[];
+  const items=list.map(m=>({m,src:mediaSrc(m,list.length===1)})).filter(x=>x.src).slice(0,4);
+  if(!items.length)return '';
+  const href=p.url?' href="'+esc(p.url)+'" target="_blank" rel="noopener"':'';
+  const sens=p.sensitive===true;
+  return '<div class="pmg n'+items.length+'">'+items.map(({m,src})=>{
+    const badge=m.type==='video'?'動画'+(m.duration_ms?' '+fmtDur(m.duration_ms):''):(m.type==='animated_gif'?'GIF':'');
+    return '<a class="pmi'+(sens?' pm-sens':'')+'"'+href+'><img src="'+esc(src)+'" alt="'+esc(m.alt||'添付画像')+'" loading="lazy" decoding="async" referrerpolicy="no-referrer">'
+      +(badge?'<span class="pmb">'+esc(badge)+'</span>':'')
+      +(sens?'<span class="pms">センシティブな可能性あり<br>タップで表示</span>':'')+'</a>';
+  }).join('')+'</div>';
+}
+document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('.pmi.pm-sens');if(!a)return;e.preventDefault();a.parentNode.querySelectorAll('.pmi.pm-sens').forEach(x=>x.classList.remove('pm-sens'))});
 function parse(t){const u=[],seen=new Set();for(const line of t.split(/\r?\n/)){const L=line.trim();if(!L||L.startsWith('#'))continue;for(const p of L.split(/[,、]/)){const w=p.trim();if(w&&!seen.has(w)){seen.add(w);u.push(w)}}}return u}
 function getPat(){return localStorage.getItem(PAT_KEY)||$('pat').value.trim()}
 function savePat(){const t=$('pat').value.trim();if(t){localStorage.setItem(PAT_KEY,t);$('log').className='log show ok';$('log').textContent='✅ トークンをブラウザに保存しました'}else{clearPat()}}
@@ -269,7 +302,7 @@ function renderHits(){
       <span class="meta">@${esc(p.author||'')}</span>
       <span class="meta">${age} · 現在imp ${imp} · ${ipm} imp/分 · 加速 ${iacc}</span>
       <span class="meta">いいね${p.likes!=null?Number(p.likes).toLocaleString():'—'} · ${lpm}いいね/分 · 返信${p.replies??'—'} · RT${p.retweets??'—'}</span>
-    </div><div class="tx">${esc(p.text||'(文なし/画像など)')}</div>
+    </div><div class="tx">${esc(p.text||'(文なし/画像など)')}</div>${mediaHtml(p)}
     ${p.url?`<a class="lk" href="${esc(p.url)}" target="_blank" rel="noopener">投稿を開く →</a>`:''}</div>`;
   }).join('');
 }

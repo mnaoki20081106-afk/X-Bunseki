@@ -55,6 +55,13 @@ globalThis.fetch = async (url, init = {}) => {
   if (mode === 'stale' && operation === 'TweetDetail') return Response.json({}, { status: 503 });
   if (mode === 'stale' || mode === 'empty') return Response.json(timeline([], operation));
   const t = tweet(operation === 'TweetDetail' ? variables.focalTweetId : '123');
+  if (mode === 'media') {
+    t.legacy.extended_entities = { media: [operation === 'TweetDetail'
+      ? { type: 'video', media_url_https: 'https://pbs.twimg.com/ext_tw_video_thumb/9/pu/img/v.jpg',
+          original_info: { width: 1280, height: 720 }, video_info: { duration_millis: 8000 } }
+      : { type: 'photo', media_url_https: 'https://pbs.twimg.com/media/SEARCH.jpg',
+          original_info: { width: 1200, height: 800 } }] };
+  }
   if (mode === 'missing_views' ||
       (['detail_incomplete', 'detail_incomplete_many'].includes(mode) && operation === 'TweetDetail') ||
       (mode === 'search_incomplete_then_success' && operation === 'SearchTimeline' && variables.rawQuery === 'second')) {

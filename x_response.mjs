@@ -26,6 +26,58 @@ function count(value) {
   return Number.isSafeInteger(n) && n >= 0 ? n : null;
 }
 
+// Photos / videos / GIFs attached to the post itself. Quoted and retweeted
+// posts live under other keys and are intentionally never read here.
+// Only X's own image CDN is accepted: the URLs end up on public dashboards, so a
+// malformed or hostile payload must never be able to place an arbitrary host there.
+// For videos and GIFs media_url_https is the still thumbnail, never the stream.
+const MEDIA_HOST = 'pbs.twimg.com';
+const MEDIA_LIMIT = 4;
+const MEDIA_TYPES = new Set(['photo', 'video', 'animated_gif']);
+
+function mediaUrl(value) {
+  if (typeof value !== 'string') return null;
+  try {
+    const u = new URL(value);
+    if (u.protocol !== 'https:' || u.hostname !== MEDIA_HOST || u.username || u.password || u.port) return null;
+    return `${u.origin}${u.pathname}`; // drop query/fragment; the UI adds its own size hint
+  } catch { return null; }
+}
+
+function mediaList(lg) {
+  // extended_entities carries every attachment; entities.media only the first.
+  const raw = lg?.extended_entities?.media ?? lg?.entities?.media;
+  return Array.isArray(raw) ? raw : [];
+}
+
+export function extractMedia(lg) {
+  const out = [];
+  for (const m of mediaList(lg)) {
+    if (!MEDIA_TYPES.has(m?.type)) continue;
+    const url = mediaUrl(m.media_url_https);
+    if (!url) continue;
+    const item = { type: m.type, url };
+    const w = count(m.original_info?.width), h = count(m.original_info?.height);
+    if (w && h) { item.w = w; item.h = h; }
+    const ms = m.type === 'photo' ? null : count(m.video_info?.duration_millis);
+    if (ms) item.duration_ms = ms;
+    const alt = typeof m.ext_alt_text === 'string' ? m.ext_alt_text.trim().slice(0, 200) : '';
+    if (alt) item.alt = alt;
+    out.push(item);
+    if (out.length >= MEDIA_LIMIT) break;
+  }
+  return out;
+}
+
+// X flags adult/violent media on the post (possibly_sensitive) and on each
+// attachment (sensitive_media_warning). Dashboards blur these until tapped.
+export function isSensitiveMedia(lg, media) {
+  if (!media.length) return false;
+  if (lg?.possibly_sensitive === true) return true;
+  return mediaList(lg).some(m => m?.sensitive_media_warning
+    && Object.values(m.sensitive_media_warning).some(v => v === true));
+}
+
 export function normalizeTweet(value) {
   let r = value;
   for (let i = 0; i < 6 && r && !r.legacy; i++) r = r.tweet ?? r.result;
@@ -43,6 +95,9 @@ export function normalizeTweet(value) {
   // The pipeline uses all six metrics for velocity and learning. An incomplete
   // observation must be skipped, rather than poisoning its time series.
   if (Object.values(metrics).some(n => n === null)) return null;
+  // Media is display-only: a missing or unexpected shape yields [] and never
+  // invalidates the observation that the metrics above already qualify.
+  const media = extractMedia(lg);
   return {
     post_id: id,
     author_handle: user?.legacy?.screen_name || user?.core?.screen_name || '',
@@ -50,6 +105,8 @@ export function normalizeTweet(value) {
     posted_at: new Date(postedAt).toISOString(),
     text_snippet: (lg.full_text || '').slice(0, 280),
     url: `https://x.com/i/status/${id}`,
+    media,
+    sensitive: isSensitiveMedia(lg, media),
     ...metrics,
   };
 }

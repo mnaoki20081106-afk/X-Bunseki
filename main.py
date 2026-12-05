@@ -197,6 +197,7 @@ def _write_hits(surviving: list[dict], candidates: list[dict], started_iso: str,
             "million_imp_bypass_detail": row.get("million_imp_bypass_detail") or "",
             "mega_viral": mega, "text": (row.get("text_snippet") or "")[:120],
             "url": row.get("url") or "",
+            "media": row.get("media") or [], "sensitive": bool(row.get("sensitive")),
         })
     trending.sort(key=lambda p: (p.get("impressions_per_min") or 0, p.get("impressions") or 0), reverse=True)
 
@@ -233,6 +234,7 @@ def _write_hits(surviving: list[dict], candidates: list[dict], started_iso: str,
                 "million_imp_bypass_detail": p.get("million_imp_bypass_detail") or "",
                 "text": (p.get("text_snippet") or "")[:120],
                 "url": p.get("url") or "",
+                "media": p.get("media") or [], "sensitive": bool(p.get("sensitive")),
             }
             for p in early[:30]
         ],

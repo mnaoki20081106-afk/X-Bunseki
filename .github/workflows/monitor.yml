@@ -53,6 +53,11 @@ jobs:
           X_DUPLICATE_SKIP_BELOW_SECONDS: "600"
           X_MAX_PACING_WAIT_SECONDS: "360"
           X_RATE_RESET_GRACE_SECONDS: "20"
+          # 起動を0〜90秒ずらし、毎回同じ秒に叩く機械的なパターンを避ける。
+          X_START_JITTER_SECONDS: "90"
+          # 同じログインでセッション切れ/制限/403が出た後は、Cookie差し替えか
+          # クールダウン経過まで X へ一切アクセスしない。
+          X_SESSION_STATE_B64: ${{ secrets.X_SESSION_STATE }}
         run: python monitor_pacing.py
 
       - uses: actions/setup-node@v4
@@ -166,6 +171,12 @@ jobs:
           fi
           exit $code
 
+      - name: Record X session guard
+        if: always() && github.event.inputs.test_notification != 'true' && steps.pace.outputs.skip != 'true'
+        env:
+          X_SESSION_STATE_B64: ${{ secrets.X_SESSION_STATE }}
+        run: python monitor_pacing.py record
+
       - name: Build private web snapshot
         if: github.event.inputs.test_notification != 'true' && steps.pace.outputs.skip != 'true'
         run: |
@@ -249,7 +260,7 @@ jobs:
           # 混ぜると git add 全体が失敗するため、個別に確認する。
           # data/training_outcomes.json は毎回 build_outcomes.py がスナップショットから
           # 再生成する派生物。100MB上限を超えてpush全体が拒否されたためコミットしない。
-          for p in status.json hits.md hits.json docs/status.json docs/hits.json docs/hits.md docs/keywords.txt data/log data/notify_state.json data/impression_model.json data/model_registry.json data/watchlist.json; do
+          for p in status.json hits.md hits.json docs/status.json docs/hits.json docs/hits.md docs/keywords.txt data/log data/notify_state.json data/session_guard.json data/impression_model.json data/model_registry.json data/watchlist.json; do
             if [ -e "$p" ]; then
               git add -f "$p"
             fi

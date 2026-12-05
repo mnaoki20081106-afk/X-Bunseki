@@ -79,5 +79,8 @@ globalThis.fetch = async (url, init = {}) => {
       (mode === 'search_incomplete_then_success' && operation === 'SearchTimeline' && variables.rawQuery === 'second')) {
     delete t.views;
   }
+  if (mode === 'low_remaining' && operation === 'SearchTimeline') {
+    return Response.json(timeline([t], operation), { headers: { 'x-rate-limit-limit': '50', 'x-rate-limit-remaining': '5', 'x-rate-limit-reset': '9999999999' } });
+  }
   return Response.json(timeline([t], operation));
 };

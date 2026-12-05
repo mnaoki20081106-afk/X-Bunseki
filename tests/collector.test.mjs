@@ -205,7 +205,7 @@ function collect(scenario) {
     writeFileSync(join(dir, '.x-agent-watchlist.json'), JSON.stringify(watchlist));
     const result = spawnSync(process.execPath, ['--import', fileURLToPath(new URL('./mock-x-transport.mjs', import.meta.url)), fileURLToPath(new URL('../x_collector.mjs', import.meta.url))], {
       cwd: dir, encoding: 'utf8', timeout: 15000,
-      env: { ...process.env, TEST_SCENARIO: scenario, SEARCH_CONCURRENCY: '1', DETAIL_CONCURRENCY: '1',
+      env: { ...process.env, TEST_SCENARIO: scenario, SEARCH_CONCURRENCY: '1', DETAIL_CONCURRENCY: '1', SEARCH_SPACING_MIN_MS: '0', SEARCH_SPACING_MAX_MS: '0',
         X_QUERY_ID_DISCOVERY: 'off', X_GRAPHQL_QUERY_IDS: '{}', X_SESSION_STATE_PATH: 'storage_state.json' },
     });
     assert.equal(result.status, 0, result.stderr);
@@ -220,6 +220,14 @@ test('full collector keeps successful search + fresh watchlist metrics', () => {
   assert.deepEqual(result.posts.map(p => p.post_id), ['123', '456']);
   assert.equal(result.posts[0].discovery_query_hits, 3);
   assert.equal(result.posts[1].impressions, 50000, 'fresh value replaces watchlist history');
+});
+test('collector stops asking X once the window is nearly used up, instead of drawing a 429', () => {
+  const normal = collect('success').requests.filter(r => r.operation === 'SearchTimeline').length;
+  const result = collect('low_remaining');
+  const searches = result.requests.filter(r => r.operation === 'SearchTimeline').length;
+  assert.ok(searches < normal, `searches ${searches} < ${normal}`);
+  assert.match(result.stderr, /stopping: X reports 5 SearchTimeline requests left/);
+  assert.equal(result.health.error_code, 'rate_limited');
 });
 test('media reaches the collector output from both search and watchlist detail', () => {
   const result = collect('media');

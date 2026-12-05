@@ -10,6 +10,12 @@ const queries=JSON.parse(fs.readFileSync('.x-agent-queries.json','utf8'));
 const watch=JSON.parse(fs.readFileSync('.x-agent-watchlist.json','utf8'));
 
 const SEARCH_CONCURRENCY=Math.max(1,Number(process.env.SEARCH_CONCURRENCY||2));
+// Account protection: space requests like a person scrolling, not a burst, and stop
+// asking before X has to answer 429 (repeated 429s are what flag an account).
+const SEARCH_SPACING_MIN_MS=Math.max(0,Number(process.env.SEARCH_SPACING_MIN_MS??400));
+const SEARCH_SPACING_MAX_MS=Math.max(SEARCH_SPACING_MIN_MS,Number(process.env.SEARCH_SPACING_MAX_MS??1200));
+const SEARCH_REMAINING_FLOOR=Math.max(0,Number(process.env.SEARCH_REMAINING_FLOOR??8));
+const SEARCH_PAGE2_MAX=Math.max(0,Number(process.env.SEARCH_PAGE2_MAX??4));
 const DETAIL_CONCURRENCY=Math.max(1,Number(process.env.DETAIL_CONCURRENCY||2));
 const SEARCH_TIMEOUT_MS=Math.max(5000,Number(process.env.SEARCH_TIMEOUT_MS||18000));
 const DETAIL_TIMEOUT_MS=Math.max(5000,Number(process.env.DETAIL_TIMEOUT_MS||12000));
@@ -198,8 +204,13 @@ function mergeTweet(tweet,spec){
 }
 async function searchOne(spec,cursor){
   guard.check('SearchTimeline');
-  await sleep(100+Math.floor(Math.random()*301));
+  await sleep(SEARCH_SPACING_MIN_MS+Math.floor(Math.random()*(SEARCH_SPACING_MAX_MS-SEARCH_SPACING_MIN_MS+1)));
   guard.check('SearchTimeline');
+  if(searchRateLimit.remaining!==null && searchRateLimit.remaining<=SEARCH_REMAINING_FLOOR){
+    console.error('[search] stopping: X reports '+searchRateLimit.remaining+' SearchTimeline requests left in this window');
+    guard.fail('SearchTimeline','rate_limited');
+    guard.check('SearchTimeline');
+  }
   const r=await x.searchPage(spec.query,Math.min(20,spec.limit),spec.product,cursor);
   const key=pageKey(spec.query,spec.product,cursor);
   const tweets=searchPages.get(key);
@@ -305,7 +316,7 @@ for(const r of first){
 // 51 SearchTimeline responses. Keep all viral Latest page-2 searches first,
 // then use only a few spare slots for keyword searches.
 page2.sort((a,b)=>(b.spec.source==='viral_search'?1:0)-(a.spec.source==='viral_search'?1:0));
-page2.splice(8);
+page2.splice(SEARCH_PAGE2_MAX);
 if(Date.now()-started < SEARCH_BUDGET_MS*0.70 && rateLimited<2 && forbidden<2){
   console.error('[search] phase2 latest-page2='+page2.length);
   await mapLimit(page2,SEARCH_CONCURRENCY,async v=>{

@@ -1,10 +1,63 @@
 {
   "schema_version": 2,
-  "updated_at": "2026-12-05T13:32:22.948967+00:00",
+  "updated_at": "2026-12-05T19:34:55.471191+00:00",
   "surviving": 0,
   "candidates": 0,
   "notify_score": 55,
   "trending_posts": [
+    {
+      "post_id": "2129120826083660158",
+      "author": "DEATHDOL_NOTE",
+      "author_name": "DEATHDOL NOTE",
+      "posted_at": "2026-12-05T07:48:56+00:00",
+      "score": 0.0,
+      "likes": 15852,
+      "impressions": 5729560,
+      "predicted_final_impressions": 8064955,
+      "prediction_confidence": "medium",
+      "impressions_per_min": 8134.93,
+      "impressions_acceleration": null,
+      "replies": 105,
+      "retweets": 696,
+      "quotes": 640,
+      "bookmarks": 6672,
+      "likes_per_min": 22.17,
+      "age_minutes": 705.9911865166666,
+      "candidate": true,
+      "discovery_source": "keyword",
+      "million_imp_bypass": false,
+      "million_imp_bypass_detail": "",
+      "mega_viral": false,
+      "text": "【害悪度C】\n\nインスタグラマー\n伊野尾慧 B子 (週刊文春)\n\n備考 : M!LKの吉田仁人の彼女を暴露する https://t.co/2YKc3KtwH5",
+      "url": "https://x.com/i/status/2129120826083660158",
+      "media": [
+        {
+          "type": "photo",
+          "url": "https://pbs.twimg.com/media/HYwn48TaEAATiHz.jpg",
+          "w": 1162,
+          "h": 2048
+        },
+        {
+          "type": "photo",
+          "url": "https://pbs.twimg.com/media/HYwn48OacAA4xoQ.jpg",
+          "w": 1160,
+          "h": 2048
+        },
+        {
+          "type": "photo",
+          "url": "https://pbs.twimg.com/media/HYwn48NagAA0_0L.jpg",
+          "w": 1156,
+          "h": 2048
+        },
+        {
+          "type": "photo",
+          "url": "https://pbs.twimg.com/media/HYwn48KbIAAO8IE.jpg",
+          "w": 1156,
+          "h": 2048
+        }
+      ],
+      "sensitive": false
+    },
     {
       "post_id": "2129108873663680912",
       "author": "takuya_spring",
@@ -22,7 +75,7 @@
       "quotes": 4617,
       "bookmarks": 6363,
       "likes_per_min": 204.52,
-      "age_minutes": 390.93248278333334,
+      "age_minutes": 753.47451985,
       "candidate": true,
       "discovery_source": "viral_search",
       "million_imp_bypass": false,

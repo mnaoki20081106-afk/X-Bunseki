@@ -1,14 +1,14 @@
 {
-  "updated_at": "2026-12-05T13:32:44.120716+00:00",
+  "updated_at": "2026-12-05T19:35:10.039573+00:00",
   "status": "degraded",
-  "started_at": "2026-12-05T13:32:22.948967+00:00",
-  "finished_at": "2026-12-05T13:32:44.119492+00:00",
-  "posts_scanned": 40,
-  "posts_with_history": 40,
+  "started_at": "2026-12-05T19:34:55.471191+00:00",
+  "finished_at": "2026-12-05T19:35:10.038467+00:00",
+  "posts_scanned": 39,
+  "posts_with_history": 39,
   "posts_flagged": 0,
   "notified_count": 0,
   "notified_last_24h": 1,
-  "minutes_since_last_notification": 338,
+  "minutes_since_last_notification": 700,
   "viral_discovery_posts": 0,
   "million_imp_rescued": 0,
   "watchlist_active": 135,
@@ -17,21 +17,21 @@
     "error_code": "account_restricted",
     "search_succeeded": 0,
     "search_failed": 28,
-    "detail_succeeded": 40,
+    "detail_succeeded": 39,
     "detail_failed": 0,
-    "detail_skipped": 0,
+    "detail_skipped": 1,
     "detail_unavailable": 0,
-    "detail_incomplete": 0,
+    "detail_incomplete": 1,
     "invalid_tweets": 1,
     "incomplete_search_pages": 0,
     "search_rate_limit": {
       "limit": 187,
       "remaining": 186,
-      "reset": 1796478444
+      "reset": 1796500196
     }
   },
   "observation_db": {
-    "total": 618,
+    "total": 657,
     "posts": 578,
     "oldest": "2026-12-05T07:54:59.168582+00:00"
   }

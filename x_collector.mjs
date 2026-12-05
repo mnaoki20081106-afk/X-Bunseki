@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { XClient, QID } from 'x-agent-sdk';
-import { CollectorError, createRequestGuard, parseTimeline, responseError } from './x_response.mjs';
+import { CollectorError, createRequestGuard, missingFeatures, parseTimeline, responseError, withFeatures } from './x_response.mjs';
 import { discoverQueryIds, queryIdOverrides } from './x_query_ids.mjs';
 
 const state=JSON.parse(fs.readFileSync(process.env.X_SESSION_STATE_PATH||'storage_state.json','utf8'));
@@ -77,6 +77,7 @@ async function mapLimit(items, limit, fn){
 // the first variant X accepts. X_SEARCH_METHOD sets the preferred method.
 let searchMethod=(process.env.X_SEARCH_METHOD||'POST').toUpperCase()==='GET'?'GET':'POST';
 let searchProbing=false;
+const healedFeatures={SearchTimeline:{},TweetDetail:{}};
 // Candidates observed in maintained scrapers (Nov 2026); unverified until a
 // live probe accepts one. Order = likelihood; the configured/pinned ID is kept.
 const SEARCH_QID_CANDIDATES=[
@@ -111,9 +112,26 @@ const trackedFetch=async (url,init={})=>{
   const timeout=operation==='SearchTimeline'?SEARCH_TIMEOUT_MS:DETAIL_TIMEOUT_MS;
   const signal=init.signal ? AbortSignal.any([init.signal,AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout);
   let res, body;
-  try {
-    res=await fetch(url,{...init,signal});
+  const send=async (u,i)=>{
+    res=await fetch(u,{...i,signal});
+    body=undefined;
     try { body=await res.clone().json(); } catch {}
+  };
+  try {
+    // Flags X demanded earlier in this run are sent from the start, so a missing
+    // feature costs one extra request in total, not one per request.
+    const first=withFeatures(url,init,Object.keys(healedFeatures[operation]))||{url,init};
+    await send(first.url,first.init);
+    const missing=missingFeatures(body).filter(n=>!healedFeatures[operation][n]);
+    if(missing.length && Object.keys(healedFeatures[operation]).length<40){
+      const patched=withFeatures(first.url,first.init,missing);
+      if(patched){
+        for(const n of missing) healedFeatures[operation][n]=true;
+        // Feature names are not sensitive and tell a maintainer exactly what to pin.
+        console.error('[compat] '+operation+' needs features: '+missing.join(',')+' (sent as true)');
+        await send(patched.url,patched.init);
+      }
+    }
   } catch {
     guard.fail(operation,'network_error');
     throw new CollectorError('network_error');
@@ -124,7 +142,8 @@ const trackedFetch=async (url,init={})=>{
   const error=responseError(res.status,body);
   // While probing SearchTimeline variants, a shape/404 mismatch is the expected
   // signal for "wrong variant" and must not trip the schema circuit breaker.
-  const probeMiss=code=>searchProbing && operation==='SearchTimeline' && PROBE_MISS_CODES.includes(code);
+  const probeMiss=code=>(searchProbing && operation==='SearchTimeline' && PROBE_MISS_CODES.includes(code)) ||
+    (operation==='TweetDetail' && !detailProbed && code==='schema_changed');
   if(error && operation==='SearchTimeline' && PROBE_MISS_CODES.includes(error)) logSearchRejection(res.status,body);
   if(error){ if(!probeMiss(error)) guard.fail(operation,error); throw new CollectorError(error); }
   let parsed;
@@ -189,6 +208,39 @@ async function searchOne(spec,cursor){
   for(const tweet of tweets) mergeTweet(tweet,spec);
   searchSuccess++;
   return {spec,cursor:r.next_cursor||undefined,count:tweets.length};
+}
+
+// TweetDetail only has the SDK's pinned queryId. When X rotates it, the first
+// schema miss is retried once per run against IDs published by maintained projects
+// before it is allowed to count as a failure (probeMiss defers the guard until then).
+const DETAIL_QID_CANDIDATES=[
+  'dQDdKtt882nl-Km98FJGSQ', // fa0311/twitter-openapi nightly 2026-12-04
+];
+let detailProbed=false;
+async function getDetail(id){
+  try { return await x.getTweet(id); }
+  catch(e){
+    if(!(e instanceof CollectorError) || e.code!=='schema_changed' || detailProbed) throw e;
+    detailProbed=true;
+    const configured=QID.TweetDetail;
+    let accepted=false;
+    try {
+      for(const qid of DETAIL_QID_CANDIDATES.filter(q=>q!==configured)){
+        QID.TweetDetail=qid;
+        try {
+          const d=await x.getTweet(id);
+          console.error('[compat] TweetDetail accepted queryId='+qid);
+          accepted=true;
+          return d;
+        } catch(err){
+          if(!(err instanceof CollectorError && err.code==='schema_changed')) throw err;
+          console.error('[compat] TweetDetail rejected queryId='+qid);
+        }
+      }
+    } finally { if(!accepted) QID.TweetDetail=configured; }
+    guard.fail('TweetDetail','schema_changed'); // nothing worked: count the miss now
+    throw e;
+  }
 }
 
 // Probe: find a SearchTimeline variant X accepts, using the first query.
@@ -308,7 +360,7 @@ await mapLimit(missingDue,DETAIL_CONCURRENCY,async p=>{
   if(Date.now()-detailStart>DETAIL_BUDGET_MS){ detailFailed++; return null; }
   try {
     guard.check('TweetDetail');
-    const d=await x.getTweet(p.post_id);
+    const d=await getDetail(p.post_id);
     const outcome=applyDetail(p,d);
     if(outcome.ok) {
       detailOk++;

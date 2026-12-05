@@ -20,6 +20,49 @@ export function responseError(status, body) {
   return null;
 }
 
+// X rejects a GraphQL read with "(336) The following features cannot be null: a, b"
+// when it starts requiring a feature flag the client does not send yet. Sending those
+// flags as true is what maintained scrapers do (twscrape #339), so one such change no
+// longer stops the whole collection. Names are validated before they are echoed back.
+const FEATURE_NAME = /^[A-Za-z0-9_]{3,100}$/;
+export function missingFeatures(body) {
+  const names = [];
+  for (const e of Array.isArray(body?.errors) ? body.errors : []) {
+    const m = /The following features cannot be null: ([^;]+)/.exec(String(e?.message || ''));
+    if (!m) continue;
+    for (const raw of m[1].split(',')) {
+      const name = raw.trim();
+      if (FEATURE_NAME.test(name)) names.push(name);
+    }
+  }
+  return [...new Set(names)].slice(0, 20);
+}
+
+// Returns the request with `names` forced to true in its features, or null when it
+// has nothing to change (already true / not a features request), so a caller can
+// never retry the identical request in a loop.
+export function withFeatures(url, init, names) {
+  if (!names.length) return null;
+  const set = (features) => {
+    const next = { ...(features && typeof features === 'object' && !Array.isArray(features) ? features : {}) };
+    let changed = false;
+    for (const name of names) if (next[name] !== true) { next[name] = true; changed = true; }
+    return changed ? next : null;
+  };
+  try {
+    if ((init?.method || 'GET').toUpperCase() === 'POST') {
+      const body = JSON.parse(String(init.body || '{}'));
+      const features = set(body.features);
+      return features ? { url, init: { ...init, body: JSON.stringify({ ...body, features }) } } : null;
+    }
+    const u = new URL(String(url));
+    const features = set(JSON.parse(u.searchParams.get('features') || '{}'));
+    if (!features) return null;
+    u.searchParams.set('features', JSON.stringify(features));
+    return { url: u.toString(), init };
+  } catch { return null; }
+}
+
 function count(value) {
   if (value == null || value === '' || typeof value === 'boolean') return null;
   const n = Number(value);

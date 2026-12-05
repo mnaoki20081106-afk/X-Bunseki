@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { createRequestGuard, extractMedia, normalizeTweet, parseTimeline, responseError } from '../x_response.mjs';
+import { createRequestGuard, extractMedia, missingFeatures, normalizeTweet, parseTimeline, responseError, withFeatures } from '../x_response.mjs';
 import { discoverQueryIds, extractQueryIds, queryIdOverrides } from '../x_query_ids.mjs';
 import { tweet, timeline } from './collector-fixtures.mjs';
 
@@ -99,6 +99,23 @@ test('media of a quoted post is not attributed to the quoting post', () => {
   t.quoted_status_result = { result: withMedia([photo(1)]) };
   t.legacy.quoted_status_permalink = { url: 'https://t.co/x' };
   assert.deepEqual(normalizeTweet(t).media, []);
+});
+
+test('missing-feature errors are parsed, validated and applied to GET and POST requests', () => {
+  const body = { errors: [{ code: 336, message: 'The following features cannot be null: flag_a, flag_b, bad name!, x"y' }] };
+  assert.deepEqual(missingFeatures(body), ['flag_a', 'flag_b'], 'only plain identifiers are ever echoed back');
+  for (const none of [undefined, {}, { errors: [] }, { errors: [{ message: 'Rate limit exceeded' }] }]) {
+    assert.deepEqual(missingFeatures(none), []);
+  }
+  const get = withFeatures('https://x.com/i/api/graphql/q/SearchTimeline?variables=%7B%7D&features=%7B%22keep%22%3Afalse%7D',
+    { method: 'GET', headers: { h: '1' } }, ['flag_a']);
+  assert.deepEqual(JSON.parse(new URL(get.url).searchParams.get('features')), { keep: false, flag_a: true });
+  assert.deepEqual(get.init, { method: 'GET', headers: { h: '1' } }, 'headers (incl. transaction id) are untouched');
+  const post = withFeatures('https://x.com/q', { method: 'POST', body: JSON.stringify({ variables: { a: 1 }, features: { keep: false } }) }, ['flag_a']);
+  assert.deepEqual(JSON.parse(post.init.body), { variables: { a: 1 }, features: { keep: false, flag_a: true } });
+  assert.equal(withFeatures(get.url, get.init, ['flag_a']), null, 'already true: never retry the identical request');
+  assert.equal(withFeatures('https://x.com/q', { method: 'POST', body: 'not json' }, ['flag_a']), null);
+  assert.equal(withFeatures('https://x.com/q', { method: 'GET' }, []), null);
 });
 
 test('supports single-entry and module timeline variants without collecting quotes', () => {
@@ -287,7 +304,33 @@ test('one TweetDetail schema mismatch does not poison later watchlist details', 
   assert.equal(result.health.detail_failed, 1);
   assert.equal(result.health.detail_skipped, 0);
   assert.deepEqual(result.posts.map(p => p.post_id), ['123', '789']);
-  assert.equal(result.requests.filter(r => r.operation === 'TweetDetail').length, 2);
+  // 456 on the pinned id, 456 again on the published candidate id (the one-per-run probe), then 789.
+  assert.equal(result.requests.filter(r => r.operation === 'TweetDetail').length, 3);
+});
+
+test('a newly required GraphQL feature is sent as true and costs one extra request in total', () => {
+  const result = collect('features_missing');
+  assert.equal(result.health.status, 'success', 'self-heal means no failure is recorded');
+  assert.ok(result.posts.length > 0);
+  assert.match(result.stderr, /\[compat\] SearchTimeline needs features: brand_new_flag \(sent as true\)/);
+  const search = result.requests.filter(r => r.operation === 'SearchTimeline');
+  assert.equal(search.filter(r => !r.healed).length, 1, 'only the very first request lacks the flag');
+  assert.ok(search.length > 1 && search.slice(1).every(r => r.healed), 'every later request carries it from the start');
+  // The mock demands the flag on both operations: each is healed exactly once.
+  const healLines = result.stderr.split('\n').filter(l => /needs features/.test(l));
+  assert.deepEqual(healLines.map(l => l.match(/\] (\w+) needs/)[1]).sort(), ['SearchTimeline', 'TweetDetail'],
+    'healed once per operation, not once per request');
+});
+
+test('a rotated TweetDetail queryId is found once and does not degrade the run', () => {
+  const result = collect('detail_qid_rotated');
+  assert.equal(result.health.status, 'success');
+  assert.equal(result.health.detail_succeeded, 1);
+  assert.equal(result.health.detail_failed, 0);
+  assert.match(result.stderr, /\[compat\] TweetDetail accepted queryId=dQDdKtt882nl-Km98FJGSQ/);
+  const detail = result.requests.filter(r => r.operation === 'TweetDetail');
+  assert.equal(detail.length, 2, 'pinned id miss, then the candidate');
+  assert.equal(detail[1].queryId, 'dQDdKtt882nl-Km98FJGSQ');
 });
 
 test('one incomplete watchlist detail is skipped without degrading healthy search', () => {

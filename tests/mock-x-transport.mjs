@@ -3,15 +3,16 @@
 import { XClient, QID } from 'x-agent-sdk';
 import { appendFileSync } from 'node:fs';
 import { tweet, timeline } from './collector-fixtures.mjs';
-XClient.prototype.request = async function(method, action, variables) {
+XClient.prototype.request = async function(method, action, variables, features) {
   if(process.env.TEST_SCENARIO === 'bootstrap') throw new Error('could not locate ondemand.s index in home HTML');
   const url = new URL(`https://x.com/i/api/graphql/${QID[action]}/${action}`);
   // Mirror the SDK: POST sends a JSON body, GET sends URL parameters.
   if (method === 'POST') {
-    const body = JSON.stringify({ variables, queryId: QID[action] });
+    const body = JSON.stringify({ variables, queryId: QID[action], ...(features ? { features } : {}) });
     return (await this.fetchWithTracking(url.toString(), { method, body })).json();
   }
   url.searchParams.set('variables', JSON.stringify(variables));
+  if (features) url.searchParams.set('features', JSON.stringify(features));
   return (await this.fetchWithTracking(url.toString(), { method })).json();
 };
 globalThis.fetch = async (url, init = {}) => {
@@ -22,13 +23,24 @@ globalThis.fetch = async (url, init = {}) => {
     ? JSON.parse(parsed.searchParams.get('variables'))
     : JSON.parse(init.body).variables;
   const queryId = parsed.pathname.split('/').at(-2);
-  appendFileSync('requests.jsonl', JSON.stringify({ operation, method, queryId, variables }) + '\n');
+  const features = parsed.searchParams.has('features')
+    ? JSON.parse(parsed.searchParams.get('features'))
+    : (init.body ? JSON.parse(init.body).features : undefined);
+  appendFileSync('requests.jsonl', JSON.stringify({ operation, method, queryId, variables, healed: features?.brand_new_flag === true }) + '\n');
   const mode = process.env.TEST_SCENARIO;
   // X now 404s SearchTimeline over GET; the reverse case checks the fallback.
   if (operation === 'SearchTimeline' &&
       ((mode === 'search_get_404' && method === 'GET') || (mode === 'search_post_404' && method === 'POST') ||
        (mode === 'search_qid_rotated' && !(method === 'POST' && queryId === '3fEctOs2-FvTB7_mvm1hrQ')) ||
        mode === 'search_all_404')) {
+    return new Response('', { status: 404 });
+  }
+  // X starts requiring a feature flag the client does not send yet.
+  if (mode === 'features_missing' && features?.brand_new_flag !== true) {
+    return Response.json({ errors: [{ code: 336, message: 'The following features cannot be null: brand_new_flag' }] }, { status: 400 });
+  }
+  // X rotates the TweetDetail queryId: only the new one is accepted.
+  if (mode === 'detail_qid_rotated' && operation === 'TweetDetail' && queryId !== 'dQDdKtt882nl-Km98FJGSQ') {
     return new Response('', { status: 404 });
   }
   if (mode === 'search_suspended' && operation === 'SearchTimeline') {

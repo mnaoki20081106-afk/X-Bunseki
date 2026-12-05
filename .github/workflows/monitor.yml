@@ -260,7 +260,7 @@ jobs:
           # 混ぜると git add 全体が失敗するため、個別に確認する。
           # data/training_outcomes.json は毎回 build_outcomes.py がスナップショットから
           # 再生成する派生物。100MB上限を超えてpush全体が拒否されたためコミットしない。
-          for p in status.json hits.md hits.json docs/status.json docs/hits.json docs/hits.md docs/keywords.txt data/log data/notify_state.json data/session_guard.json data/impression_model.json data/model_registry.json data/watchlist.json; do
+          for p in status.json hits.md hits.json docs/status.json docs/hits.json docs/hits.md docs/keywords.txt data/log data/notify_state.json data/session_guard.json data/search_budget.json data/impression_model.json data/model_registry.json data/watchlist.json; do
             if [ -e "$p" ]; then
               git add -f "$p"
             fi

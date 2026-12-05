@@ -6,6 +6,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 import keyword_filter
+import search_budget
 import watchlist
 
 def _env(name, default):
@@ -145,6 +146,11 @@ def _ensure_x_agent():
     print("x-agent-sdk をインストールします")
     subprocess.run(["npm", "ci", "--ignore-scripts"], cwd=Path(__file__).parent, check=True)
 
+def _record_search_usage(state, health):
+    used = sum(int(health.get(k) or 0) for k in ("search_succeeded", "search_failed"))
+    search_budget.save(search_budget.record_usage(state, used))
+
+
 def fetch_posts():
     state = json.loads(Path(_session_path()).read_text(encoding="utf-8"))
     cookies = {c.get("name"): c.get("value") for c in state.get("cookies", [])}
@@ -153,12 +159,21 @@ def fetch_posts():
 
     queries = build_queries()
     viral_query_count = 8
-    keyword_query_count = len(queries) - viral_query_count
+    keyword_all, viral_all = queries[:-viral_query_count], queries[-viral_query_count:]
+    budget_state = search_budget.load()
+    keyword_q, viral_q, budget_state, budget_note = search_budget.plan(
+        keyword_all, viral_all, budget_state,
+        search_budget.account_id(cookies["auth_token"]),
+        per_run=int(_env("SEARCH_KEYWORDS_PER_RUN", str(search_budget.DEFAULT_KEYWORDS_PER_RUN))),
+        daily_budget=int(_env("SEARCH_DAILY_BUDGET", str(search_budget.DEFAULT_DAILY_BUDGET))),
+    )
+    print(f"[budget] {budget_note}; used today {budget_state.get('used_today', 0)}")
     payload = [
-        {"query": q, "product": product, "limit": limit,
-         "source": "keyword" if i < keyword_query_count else "viral_search"}
-        for i, (q, product, limit) in enumerate(queries)
+        {"query": q, "product": product, "limit": limit, "source": source}
+        for source, group in (("keyword", keyword_q), ("viral_search", viral_q))
+        for (q, product, limit) in group
     ]
+    search_budget.save(budget_state)
     Path(".x-agent-queries.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     due = watchlist.due_posts(limit=int(_env("WATCHLIST_DETAIL_LIMIT", "40")))
     Path(".x-agent-watchlist.json").write_text(json.dumps(due, ensure_ascii=False), encoding="utf-8")
@@ -184,7 +199,12 @@ def fetch_posts():
             from browser_collector import collect_browser
             posts = decode_collection(collect_browser(payload, due, _session_path()))
         else:
-            posts = decode_collection(r.stdout)
+            try:
+                posts = decode_collection(r.stdout)
+            except CollectionError as err:
+                _record_search_usage(budget_state, err.health)
+                raise
+        _record_search_usage(budget_state, posts.health)
         skipped_detail_ids = posts.health.pop("_detail_skipped_ids", [])
         if skipped_detail_ids:
             try:

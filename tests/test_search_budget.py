@@ -51,7 +51,7 @@ class SearchBudgetTests(unittest.TestCase):
 
     def test_new_day_resets_usage(self):
         state = self.mature() | {"used_today": 1600}
-        kw, _, state, _ = sb.plan(KW, VIRAL, state, "a", now=T0 + timedelta(days=1), daily_budget=1500)
+        kw, _, state, _ = sb.plan(KW, VIRAL, state, "a", now=T0 + timedelta(days=1), daily_budget=1500, per_run=10)
         self.assertEqual(len(kw), 10)
         self.assertEqual(state["used_today"], 0)
 

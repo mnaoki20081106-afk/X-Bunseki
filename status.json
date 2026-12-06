@@ -1,14 +1,14 @@
 {
-  "updated_at": "2026-12-05T19:35:10.039573+00:00",
+  "updated_at": "2026-12-06T01:51:59.688376+00:00",
   "status": "degraded",
-  "started_at": "2026-12-05T19:34:55.471191+00:00",
-  "finished_at": "2026-12-05T19:35:10.038467+00:00",
+  "started_at": "2026-12-06T01:51:45.224973+00:00",
+  "finished_at": "2026-12-06T01:51:59.687321+00:00",
   "posts_scanned": 39,
   "posts_with_history": 39,
   "posts_flagged": 0,
   "notified_count": 0,
   "notified_last_24h": 1,
-  "minutes_since_last_notification": 700,
+  "minutes_since_last_notification": 1077,
   "viral_discovery_posts": 0,
   "million_imp_rescued": 0,
   "watchlist_active": 135,
@@ -27,11 +27,11 @@
     "search_rate_limit": {
       "limit": 187,
       "remaining": 186,
-      "reset": 1796500196
+      "reset": 1796522806
     }
   },
   "observation_db": {
-    "total": 657,
+    "total": 696,
     "posts": 578,
     "oldest": "2026-12-05T07:54:59.168582+00:00"
   }

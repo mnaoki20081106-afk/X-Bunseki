@@ -8,11 +8,11 @@
   "challenger": null,
   "dataset_stats": {
     "early_observed_posts": 88286,
-    "completed_24h_posts": 20638,
-    "completion_rate": 0.2338,
+    "completed_24h_posts": 20654,
+    "completion_rate": 0.2339,
     "positive_5m": 284,
     "positive_10m": 90,
-    "stalled_under_1_5m": 19536
+    "stalled_under_1_5m": 19551
   },
   "readiness": {
     "regression_ready": false,
@@ -28,15 +28,15 @@
       "minimum_completion_rate": 0.7
     }
   },
-  "dataset_posts": 20638,
+  "dataset_posts": 20654,
   "split_posts": {
-    "train": 14446,
-    "validation": 3096,
-    "test": 3096
+    "train": 14457,
+    "validation": 3098,
+    "test": 3099
   },
   "gen0_historical_metrics": {
-    "posts": 20638,
-    "log_mae": 0.917065
+    "posts": 20654,
+    "log_mae": 0.916918
   },
   "promotion_policy": {
     "automatic": true,

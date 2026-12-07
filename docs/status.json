@@ -1,7 +1,7 @@
 {
-  "updated_at": "2026-12-07T02:51:11.175220+00:00",
+  "updated_at": "2026-12-07T09:05:37.682479+00:00",
   "status": "error",
-  "started_at": "2026-12-07T02:51:09.486191+00:00",
+  "started_at": "2026-12-07T09:05:36.414549+00:00",
   "posts_scanned": 0,
   "posts_flagged": 0,
   "notified_count": 0,
@@ -20,7 +20,7 @@
     "search_rate_limit": {
       "limit": 187,
       "remaining": 186,
-      "reset": 1796612771
+      "reset": 1796635237
     }
   }
 }

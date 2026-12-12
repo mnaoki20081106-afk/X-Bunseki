@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import cron, { resolveConfig, dispatchMonitor } from "../cloudflare_cron_worker.js";
-import ogp, { isCrawler, resolveTargets, handle } from "../cloudflare_ogp_redirect_worker.js";
+import ogp, { resolveDest, handle } from "../cloudflare_ogp_redirect_worker.js";
 
 // ---------- cron worker ----------
 
@@ -56,67 +56,29 @@ test("cron: /run は RUN_SECRET 一致時のみ起動", async () => {
   assert.equal(denied.status, 401);
 });
 
-// ---------- OGP redirect worker ----------
+// ---------- redirect worker ----------
 
-const PAGE = "https://post-link.net/s/abc123";
 const DEST = "https://example.com/item/1";
-const mkReq = (ua, p = PAGE, u = DEST) =>
-  new Request(`https://x-go.example/?p=${encodeURIComponent(p)}&u=${encodeURIComponent(u)}`, {
-    headers: ua ? { "User-Agent": ua } : {},
-  });
+const mkReq = (u = DEST) =>
+  new Request(`https://x-go.example/?u=${encodeURIComponent(u)}`);
 
-test("ogp: クローラ判定", () => {
-  assert.equal(isCrawler("Twitterbot/1.0"), true);
-  assert.equal(isCrawler("facebookexternalhit/1.1"), true);
-  assert.equal(isCrawler("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1"), false);
-  assert.equal(isCrawler(""), false);
-});
-
-test("ogp: 人間には 302 で埋め込みリンクへ", async () => {
-  const res = await handle(mkReq("Mozilla/5.0 Safari"), {}, async () => { throw new Error("must not fetch"); });
+test("redirect: u にそのまま 302", async () => {
+  const res = await handle(mkReq());
   assert.equal(res.status, 302);
   assert.equal(res.headers.get("Location"), DEST);
   assert.equal(res.headers.get("Cache-Control"), "no-store");
 });
 
-test("ogp: Twitterbot には post-link.net の HTML を代理で返す", async () => {
-  let fetched;
-  const html = '<html><head><meta property="og:image" content="https://post-link.net/og.png"></head></html>';
-  const res = await handle(mkReq("Twitterbot/1.0"), {}, async (url) => {
-    fetched = url;
-    return new Response(html, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
-  });
-  assert.equal(fetched, PAGE);
-  assert.equal(res.status, 200);
-  assert.equal(await res.text(), html);
-  assert.match(res.headers.get("Content-Type"), /text\/html/);
+test("redirect: u は http/https のみ、未指定は 400", () => {
+  assert.match(resolveDest(new URLSearchParams({ u: "javascript:alert(1)" })).error, /http\/https/);
+  assert.match(resolveDest(new URLSearchParams({})).error, /u /);
+  assert.ok(resolveDest(new URLSearchParams({ u: "https://shop.example/x" })).dest);
 });
 
-test("ogp: 上流が落ちていたら 502", async () => {
-  const res = await handle(mkReq("Twitterbot/1.0"), {}, async () => new Response("x", { status: 500 }));
-  assert.equal(res.status, 502);
-});
-
-test("ogp: p は post-link.net 以外・http を拒否", () => {
-  assert.match(resolveTargets(new URLSearchParams({ p: "https://evil.example/", u: DEST })).error, /許可されていません/);
-  assert.match(resolveTargets(new URLSearchParams({ p: "http://post-link.net/s/1", u: DEST })).error, /https/);
-  assert.match(resolveTargets(new URLSearchParams({ u: DEST })).error, /p /);
-});
-
-test("ogp: u は javascript: / 認証情報付きを拒否、DEST_ALLOWLIST を尊重", () => {
-  assert.match(resolveTargets(new URLSearchParams({ p: PAGE, u: "javascript:alert(1)" })).error, /http\/https/);
-  assert.match(resolveTargets(new URLSearchParams({ p: PAGE, u: "https://a:b@example.com/" })).error, /認証情報/);
-
-  const env = { DEST_ALLOWLIST: "shop.example, *.amazon.co.jp" };
-  assert.ok(resolveTargets(new URLSearchParams({ p: PAGE, u: "https://shop.example/x" }), env).dest);
-  assert.ok(resolveTargets(new URLSearchParams({ p: PAGE, u: "https://www.amazon.co.jp/dp/1" }), env).dest);
-  assert.match(resolveTargets(new URLSearchParams({ p: PAGE, u: "https://evil.example/" }), env).error, /u のホスト/);
-});
-
-test("ogp: 不正パラメータは 400、/ 以外は 404", async () => {
-  const bad = await handle(new Request("https://x-go.example/?p=nope&u=nope"), {});
+test("redirect: 不正パラメータは 400、/ 以外は 404", async () => {
+  const bad = await handle(new Request("https://x-go.example/?u=nope"));
   assert.equal(bad.status, 400);
-  const nf = await handle(new Request("https://x-go.example/other"), {});
+  const nf = await handle(new Request("https://x-go.example/other"));
   assert.equal(nf.status, 404);
   assert.equal(typeof ogp.fetch, "function");
 });

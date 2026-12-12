@@ -293,10 +293,10 @@ Cloudflare 側で消えていた Worker を repo 管理に戻しました。コ�
 | Worker 名 | ファイル | 役割 |
 |---|---|---|
 | `x-bunseki-monitor-cron` | `cloudflare_cron_worker.js` | 15分おき(`*/15 * * * *`)に GitHub Actions の monitor.yml を `workflow_dispatch` で起動する主系トリガー |
-| `x-bunseki-direct-link` | `cloudflare_ogp_redirect_worker.js` | X に貼る「直接発火」URL。クローラには post-link.net ページの OGP、人間には埋め込みリンクへ 302 |
+| `x-bunseki-direct-link` | `cloudflare_ogp_redirect_worker.js` | `?u=<URL>` を受け取り 302 で転送するだけの最小リダイレクタ |
 
 - `x-bunseki-monitor-cron` は Secret `GITHUB_TOKEN`(Fine-grained PAT、X-Bunseki の Actions: Read and write)を設定するまで何も起動しません。Worker の URL を GET すると `problems` に未設定項目が出ます。
-- `x-bunseki-direct-link` の URL 形式: `https://x-bunseki-direct-link.<subdomain>.workers.dev/?p=<post-link.netのページURL>&u=<埋め込んだリンク>`。転送先を絞るなら Variables に `DEST_ALLOWLIST` を設定。
+- `x-bunseki-direct-link` の URL 形式: `https://x-bunseki-direct-link.<subdomain>.workers.dev/?u=<転送先URL>`。クローラ判定・OGP 代理・ホスト許可リスト等の「直接発火」まわりは撤去済みで、純粋に 302 で飛ばすだけ。
 - テスト: `node --test tests/cloudflare-workers.test.mjs`(ネットワーク不要)。
 
 ## Parent Web integration
